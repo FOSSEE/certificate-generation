@@ -110,6 +110,9 @@ def parse_participants(raw):
         if not email:
             problems.append(f'Row {line_no}: no email address, skipped.')
             continue
+        if not values.get('name', '').strip():
+            problems.append(f'Row {line_no}: no name provided, skipped.')
+            continue
         try:
             validate_email(email)
         except ValidationError:

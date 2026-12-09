@@ -77,6 +77,19 @@ class ParseParticipantsTests(SimpleTestCase):
         self.assertIn('Row 2', problems[0])
         self.assertIn('Row 3', problems[1])
 
+    def test_missing_and_whitespace_only_names_are_skipped(self):
+        rows, problems = self.parse(
+            'email,name\n'
+            'empty@x.com,\n'
+            'spaces@x.com,   \n'
+            'ok@x.com,Ram\n'
+        )
+        self.assertEqual(rows, [('ok@x.com', {'name': 'Ram'})])
+        self.assertEqual(len(problems), 2)
+        self.assertIn('Row 2', problems[0])
+        self.assertIn('Row 3', problems[1])
+        self.assertIn('no name provided', problems[0])
+
     def test_missing_required_heading_lists_found_columns(self):
         with self.assertRaisesRegex(CSVImportError, 'Missing: name.*Found: email, full_name'):
             self.parse('email,Full Name\na@x.com,Ram\n')
@@ -117,6 +130,19 @@ class UploadViewTests(CgenTestCase):
         self.assertContains(response, '2 added, 0 already on the list')
         p = Participant.objects.get(email='a@x.com')
         self.assertEqual(p.details, {'name': 'Ram', 'institute': 'IIT Bombay, Mumbai'})
+    
+    def test_rows_with_empty_names_are_not_uploaded(self):
+        response = self.upload(
+            b'email,name\n'
+            b'empty@x.com,\n'
+            b'spaces@x.com,   \n'
+            b'valid@x.com,Ram\n'
+        )
+
+        self.assertEqual(Participant.objects.count(), 1)
+
+        participant = Participant.objects.get(email='valid@x.com')
+        self.assertEqual(participant.details['name'], 'Ram')
 
     def test_same_email_on_several_rows_is_kept(self):
         response = self.upload(b'email,name,course\n'
