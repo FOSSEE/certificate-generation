@@ -1,7 +1,6 @@
 {% extends "organizer/base.html" %}
 
 {% block content %}
-
 <h2>{{ title|default:"Add Certificate" }}</h2>
 
 {% if event %}
@@ -27,7 +26,7 @@
     <div class="form-text">Upload `.tex` or `.svg` template.</div>
   </div>
 
-  <div class="mb-3">
+  <div class="mb-3" id="background-field">
     <label class="form-label">Background</label>
     {{ form.background }}
   </div>
@@ -45,5 +44,23 @@
     <a href="{% url 'organizer_dashboard' %}" class="btn btn-secondary">Cancel</a>
   {% endif %}
 </form>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const templateType = document.getElementById("id_template_type");
+    const backgroundField = document.getElementById("background-field");
+
+    function toggleBackgroundField() {
+      if (templateType.value === "svg") {
+        backgroundField.style.display = "none";
+      } else {
+        backgroundField.style.display = "block";
+      }
+    }
+
+    templateType.addEventListener("change", toggleBackgroundField);
+    toggleBackgroundField();
+  });
+</script>
 
 {% endblock %}
