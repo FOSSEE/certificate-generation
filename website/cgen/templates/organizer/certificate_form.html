@@ -51,11 +51,7 @@
     const backgroundField = document.getElementById("background-field");
 
     function toggleBackgroundField() {
-      if (templateType.value === "svg") {
-        backgroundField.style.display = "none";
-      } else {
-        backgroundField.style.display = "block";
-      }
+      backgroundField.hidden = templateType.value === "svg";
     }
 
     templateType.addEventListener("change", toggleBackgroundField);
