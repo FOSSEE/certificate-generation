@@ -63,8 +63,11 @@ def parse_participants(raw):
         raise CSVImportError('The file is empty.')
 
     first_line = text.lstrip('\r\n').splitlines()[0]
-    reader = csv.reader(io.StringIO(text, newline=''),
-                        delimiter=_separator(first_line))
+    reader = csv.reader(
+        io.StringIO(text, newline=''),
+        delimiter=_separator(first_line)
+    )
+
     try:
         rows = list(reader)
     except csv.Error as e:
@@ -73,11 +76,13 @@ def parse_participants(raw):
     # Skip blank lines before the header row.
     while rows and not any(cell.strip() for cell in rows[0]):
         rows.pop(0)
+
     if not rows:
         raise CSVImportError('The file is empty.')
 
     header = [normalise_column(h) for h in rows[0]]
     missing = [c for c in REQUIRED_COLUMNS if c not in header]
+
     if missing:
         found = ', '.join(h for h in header if h) or 'none'
         raise CSVImportError(
@@ -86,12 +91,14 @@ def parse_participants(raw):
             f'Found: {found}.')
 
     duplicates = sorted({h for h in header if h and header.count(h) > 1})
+
     if duplicates:
         raise CSVImportError(
             f'These column headings appear more than once: '
             f'{", ".join(duplicates)}. Each heading must be unique.')
 
     reserved = [c for c in RESERVED_COLUMNS if c in header]
+
     if reserved:
         raise CSVImportError(
             f'Remove the column(s) {", ".join(reserved)}: the system fills '
@@ -101,20 +108,35 @@ def parse_participants(raw):
     columns = [(i, h) for i, h in enumerate(header) if h]
 
     participants, problems = [], []
+
     for line_no, row in enumerate(rows[1:], start=2):
         if not any(cell.strip() for cell in row):
             continue  # blank row
-        values = {h: (row[i].strip() if i < len(row) else '')
-                  for i, h in columns}
+
+        values = {
+            h: (row[i].strip() if i < len(row) else '')
+            for i, h in columns
+        }
+
         email = values.pop('email').lower()
+
         if not email:
             problems.append(f'Row {line_no}: no email address, skipped.')
             continue
+
         try:
             validate_email(email)
         except ValidationError:
             problems.append(
                 f'Row {line_no}: "{email}" is not a valid email address, skipped.')
             continue
+
+        if not values['name']:
+            problems.append(f'Row {line_no}: no name provided, skipped.')
+            problems.append(
+                f'Row {line_no}: no name provided, skipped.')
+            continue
+
         participants.append((email, values))
+
     return participants, problems
