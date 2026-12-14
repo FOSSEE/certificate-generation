@@ -133,6 +133,8 @@ def parse_participants(raw):
 
         if not values['name']:
             problems.append(f'Row {line_no}: no name provided, skipped.')
+            problems.append(
+                f'Row {line_no}: no name provided, skipped.')
             continue
 
         participants.append((email, values))

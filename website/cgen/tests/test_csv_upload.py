@@ -35,7 +35,7 @@ class ParseParticipantsTests(SimpleTestCase):
         self.assertEqual(len(rows), 40)
 
     def test_unicode_names_beyond_first_kilobyte(self):
-        name = 'राम' * 400  # Devanagari, multi-byte in UTF-8
+        name = 'राम' * 400
         rows, _ = self.parse(f'email,name\nab@x.com,{name}\n')
         self.assertEqual(rows[0][1]['name'], name)
 
@@ -84,11 +84,13 @@ class ParseParticipantsTests(SimpleTestCase):
             'spaces@x.com,   \n'
             'ok@x.com,Ram\n'
         )
+
         self.assertEqual(rows, [('ok@x.com', {'name': 'Ram'})])
         self.assertEqual(len(problems), 2)
         self.assertIn('Row 2', problems[0])
         self.assertIn('Row 3', problems[1])
         self.assertIn('no name provided', problems[0])
+        self.assertIn('no name provided', problems[1])
 
     def test_missing_required_heading_lists_found_columns(self):
         with self.assertRaisesRegex(CSVImportError, 'Missing: name.*Found: email, full_name'):
