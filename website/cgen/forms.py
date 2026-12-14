@@ -60,12 +60,7 @@ class CertificateForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
 
-        template_type = cleaned_data.get('template_type')
-
-        if template_type == 'svg' and self.files.get('background'):
-            self.add_error(
-                'background',
-                'Background images are not allowed for SVG templates.'
-            )
+        if cleaned_data.get('template_type') == 'svg':
+            cleaned_data['background'] = ''
 
         return cleaned_data

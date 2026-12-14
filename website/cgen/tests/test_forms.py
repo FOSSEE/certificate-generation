@@ -6,7 +6,7 @@ from cgen.tests.helpers import CgenTestCase
 
 class CertificateFormTests(CgenTestCase):
 
-    def test_svg_template_rejects_background_upload(self):
+    def test_svg_template_discards_background_upload(self):
         background = SimpleUploadedFile(
             'background.png',
             b'fake-image-content',
@@ -22,12 +22,8 @@ class CertificateFormTests(CgenTestCase):
             files={'background': background}
         )
 
-        self.assertFalse(form.is_valid())
-        self.assertIn('background', form.errors)
-        self.assertIn(
-            'Background images are not allowed for SVG templates.',
-            form.errors['background']
-        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertFalse(form.cleaned_data['background'])
 
     def test_latex_template_allows_background_upload(self):
         background = SimpleUploadedFile(
@@ -46,3 +42,4 @@ class CertificateFormTests(CgenTestCase):
         )
 
         self.assertTrue(form.is_valid(), form.errors)
+        self.assertTrue(form.cleaned_data['background'])
