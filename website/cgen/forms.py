@@ -42,7 +42,7 @@ class EventForm(forms.ModelForm):
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
             'start_date': forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'}),
             'end_date': forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'}),
-       }
+        }
 
 
 class CertificateForm(forms.ModelForm):
@@ -56,3 +56,11 @@ class CertificateForm(forms.ModelForm):
             'background': forms.ClearableFileInput(attrs={'class': 'form-control'}),
             'variables': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
         }
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        if cleaned_data.get('template_type') == 'svg':
+            cleaned_data['background'] = ''
+
+        return cleaned_data
