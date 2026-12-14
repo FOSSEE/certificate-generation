@@ -3,5 +3,3 @@ Django==5.2.20
 Pillow==13.0.0
 pypng==0.20220715.0
 segno==1.5.3
-
-typing-extensions==4.8.0
