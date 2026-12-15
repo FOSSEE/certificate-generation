@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin/css/dashboard.css' %}">
+{% endblock %}
+
+{% block coltype %}colMS{% endblock %}
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+
+{% block content %}
+<div id="content-main">
+
+    {% if pending_organiser_count %}
+        <div class="messagelist">
+            <div class="warning">
+                <strong>Pending Organiser Approvals:</strong>
+                {{ pending_organiser_count }} account(s) are waiting for approval.
+
+                <a href="{% url 'admin:auth_user_changelist' %}?is_active__exact=0&is_staff__exact=0&is_superuser__exact=0">
+                    Review pending accounts
+                </a>
+            </div>
+        </div>
+    {% else %}
+        <p class="quiet">There are no pending organiser approvals.</p>
+    {% endif %}
+
+    {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+</div>
+{% endblock %}
