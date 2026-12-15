@@ -341,20 +341,37 @@ def test_certificate_generation(request, certificate_id):
 
     if request.method == 'POST':
         participant_id = request.POST.get('participant', '')
-        participant = (participants.filter(id=participant_id).first()
-                       if participant_id.isdigit() else None)
-        cm, success = (generator.generate(participant) if participant
-                       else (None, False))
 
-        if success:
-            return HttpResponse(cm.certificate_file, content_type='application/pdf')
+        participant = (
+            participants.filter(id=participant_id).first()
+            if participant_id.isdigit() else None
+        )
 
-        messages.error(request, 'Certificate generation failed or participant not found.')
+        if not participant:
+            messages.error(
+                request,
+                'Please select a valid participant before generating '
+                'the test certificate.'
+            )
+        else:
+            cm, success, error = generator.generate_with_error(participant)
 
-    return render(request, 'organizer/test_certificate.html', 
-        {'certificate': certificate, 'participants': participants,}
+            if success:
+                return HttpResponse(
+                    cm.certificate_file,
+                    content_type='application/pdf'
+                )
+
+            messages.error(request, error)
+
+    return render(
+        request,
+        'organizer/test_certificate.html',
+        {
+            'certificate': certificate,
+            'participants': participants,
+        }
     )
-
 
 @login_required
 def publish_event(request, event_id):
