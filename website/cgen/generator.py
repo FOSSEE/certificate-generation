@@ -104,22 +104,41 @@ def get_details(participant):
 
 
 def generate(participant):
-    cm, certificate_details = get_details(participant)
-    certificate, email = participant.certificate_id, participant.email
-    template = certificate_details['template']
-    info = certificate_details['info']
-    cpath = certificate_details['path']
-    template_type = certificate_details['template_type']
+    """Generate a certificate while preserving the existing return format."""
+    cm, success, _ = generate_with_error(participant)
+    return cm, success
 
-    # Every request gets its own file names, so participants downloading at
-    # the same moment never read or delete each other's files (before this,
-    # all SVG certificates shared one "qrcode.png" and could get the wrong
-    # QR code). Files stay in the certificate folder so templates that use
-    # other files placed there keep working.
-    job = f"{certificate_details['file_name']}-{uuid.uuid4().hex[:8]}"
+
+def generate_with_error(participant):
+    """Generate a certificate and return a user-friendly error on failure."""
+    cm = None
+    cpath = None
+    job = None
+    certificate = participant.certificate_id
+    email = participant.email
+
     try:
-        # surrogateescape: a template saved in another encoding is passed
-        # through byte for byte instead of failing.
+        if not participant.certificate.template:
+            return cm, False, 'No certificate template has been uploaded.'
+
+        cm, certificate_details = get_details(participant)
+
+        template = certificate_details['template']
+        info = certificate_details['info']
+        cpath = certificate_details['path']
+        template_type = certificate_details['template_type']
+
+        if not os.path.isfile(template):
+            return cm, False, (
+                'The certificate template file is missing. '
+                'Please upload the template again.'
+            )
+
+        job = (
+            f"{certificate_details['file_name']}-"
+            f"{uuid.uuid4().hex[:8]}"
+        )
+
         with open(template, 'r', encoding='utf-8',
                   errors='surrogateescape') as template_file:
             content = Template(template_file.read()).safe_substitute(info)
@@ -130,32 +149,67 @@ def generate(participant):
                 os.path.join(cpath, qr_name), scale=10, light=None)
             content = content.replace('qrcode.png', qr_name)
             command = 'participant_cert_svg'
-        else:
+        elif template_type == 'tex':
             command = 'participant_cert'
+        else:
+            return cm, False, 'The certificate template format is unsupported.'
 
         with open(os.path.join(cpath, f'{job}.{template_type}'), 'w',
                   encoding='utf-8', errors='surrogateescape') as source:
             source.write(content)
 
-        return_value, msg = _make_certificate_certificate(cpath, job, command)
-        if return_value != 0:
-            logger.error('Certificate %s for %s failed (exit %s): %s',
-                         certificate, email, return_value,
-                         msg.decode(errors='replace')[-2000:])
-            return [cm, False]
+        return_value, msg = _make_certificate_certificate(
+            cpath, job, command
+        )
 
-        _store_pdf(cm, Path(cpath, f'{job}.pdf'),
-                   f"{certificate_details['file_name']}.pdf")
+        if return_value != 0:
+            logger.error(
+                'Certificate %s for %s failed (exit %s): %s',
+                certificate, email, return_value,
+                msg.decode(errors='replace')[-2000:]
+            )
+            return cm, False, (
+                'The certificate could not be generated. '
+                'Please check the template and try again.'
+            )
+
+        _store_pdf(
+            cm,
+            Path(cpath, f'{job}.pdf'),
+            f"{certificate_details['file_name']}.pdf"
+        )
+
+        return cm, True, None
+
+    except FileNotFoundError:
+        logger.exception(
+            'Required file missing while generating certificate %s for %s',
+            certificate, email
+        )
+        return cm, False, (
+            'A required template or generation file is missing. '
+            'Please check the uploaded template.'
+        )
+
     except Exception:
-        logger.exception('Certificate %s for %s failed', certificate, email)
-        return [cm, False]
+        logger.exception(
+            'Unexpected error generating certificate %s for %s',
+            certificate, email
+        )
+        return cm, False, (
+            'An unexpected error occurred while generating the certificate. '
+            'Please try again or contact the administrator.'
+        )
+
     finally:
-        for leftover in glob.glob(os.path.join(glob.escape(cpath), f'{job}*')):
-            try:
-                os.remove(leftover)
-            except OSError:
-                pass
-    return [cm, True]
+        if cpath and job:
+            for leftover in glob.glob(
+                os.path.join(glob.escape(cpath), f'{job}*')
+            ):
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
 
 
 def _store_pdf(cm, pdf_path, name):
