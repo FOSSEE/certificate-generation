@@ -8,7 +8,12 @@ from django.core.exceptions import PermissionDenied
 from django.utils.text import slugify
 from django.contrib.auth import login, logout
 from cgen import generator, verification
-from cgen.csv_import import CSVImportError, parse_participants
+from cgen.csv_import import (
+    CSVImportError,
+    parse_participants,
+    extract_csv_headers,
+    validate_template_csv,
+)
 
 from cgen.models import Certificate, Participant, Event, CertificateManager
 from cgen.forms import EventForm, CertificateForm, OrganizerRegistrationForm
@@ -165,38 +170,92 @@ def verify(request, key=None):
     context['description'] = description
     return render(request, 'verification_details.html', context)
 
-
 @login_required
 def upload_csv_participants(request, certificate_id):
     certificate = get_object_or_404(Certificate, pk=certificate_id)
     check_event_owner(request, certificate.event)
+
     context = {'certificate': certificate}
 
     if request.method == 'POST':
         csv_file = request.FILES.get('csv_file')
+
         if csv_file is None:
             messages.warning(request, "Please choose a CSV file to upload.")
-            return render(request, 'organizer/upload_participants.html', context)
+            return render(
+                request, 'organizer/upload_participants.html', context
+            )
+
+        raw = csv_file.read()
+
         try:
-            rows, problems = parse_participants(csv_file.read())
+            rows, problems = parse_participants(raw)
+            csv_headers = extract_csv_headers(raw)
+
+            if not certificate.template:
+                messages.warning(
+                    request,
+                    "Please upload a certificate template before importing participants."
+                )
+                return render(
+                    request, 'organizer/upload_participants.html', context
+                )
+
+            with certificate.template.open('r') as template_file:
+                template_content = template_file.read()
+
+            missing, unused = validate_template_csv(
+                template_content,
+                csv_headers
+            )
+
+            if missing:
+                messages.error(
+                    request,
+                    "CSV upload blocked. Missing template variables: "
+                    + ", ".join(missing)
+                )
+                return render(
+                    request, 'organizer/upload_participants.html', context
+                )
+
+            if unused:
+                messages.warning(
+                    request,
+                    "Unused CSV columns (not present in the template): "
+                    + ", ".join(unused)
+                )
+
         except CSVImportError as e:
             messages.warning(request, str(e))
-            return render(request, 'organizer/upload_participants.html', context)
+            return render(
+                request, 'organizer/upload_participants.html', context
+            )
 
         added, skipped = _save_participants(rows, certificate, problems)
+
         for problem in problems:
             messages.info(request, problem)
+
         if added or skipped:
             messages.success(
                 request,
                 f"Upload complete: {added} added, {skipped} already on the "
                 f"list (skipped)"
-                + (f", {len(problems)} row(s) need attention (see below)."
-                   if problems else "."))
+                + (
+                    f", {len(problems)} row(s) need attention (see below)."
+                    if problems else "."
+                )
+            )
         else:
-            messages.warning(request, "No participants were found in the file.")
-    return render(request, 'organizer/upload_participants.html', context)
+            messages.warning(
+                request,
+                "No participants were found in the file."
+            )
 
+    return render(
+        request, 'organizer/upload_participants.html', context
+    )
 
 def _save_participants(rows, certificate, problems):
     """Add the rows from the file to the list.

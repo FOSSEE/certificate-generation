@@ -5,6 +5,7 @@ from django.urls import reverse
 from cgen.csv_import import CSVImportError, parse_participants
 from cgen.models import Participant
 from cgen.tests.helpers import CgenTestCase
+from django.test import TestCase
 
 
 class ParseParticipantsTests(SimpleTestCase):
@@ -151,3 +152,58 @@ class UploadViewTests(CgenTestCase):
         self.client.force_login(other)
         response = self.upload(b'email,name\na@x.com,Ram\n')
         self.assertEqual(response.status_code, 403)
+
+from cgen.csv_import import (
+    extract_template_placeholders,
+    validate_template_csv,
+)
+
+
+class TemplatePlaceholderValidationTests(TestCase):
+
+    def test_extract_named_and_braced_placeholders(self):
+        template = "Hello $name, your course is ${course_name}."
+
+        result = extract_template_placeholders(template)
+
+        self.assertEqual(result, {'name', 'course_name'})
+
+    def test_ignore_escaped_dollar_signs(self):
+        template = "Price: $$100, Name: $name"
+
+        result = extract_template_placeholders(template)
+
+        self.assertEqual(result, {'name'})
+
+    def test_detect_missing_csv_columns(self):
+        template = "Hello $name, welcome to $course."
+
+        missing, unused = validate_template_csv(
+            template,
+            {'email', 'name'}
+        )
+
+        self.assertEqual(missing, ['course'])
+        self.assertEqual(unused, [])
+
+    def test_detect_unused_csv_columns(self):
+        template = "Hello $name"
+
+        missing, unused = validate_template_csv(
+            template,
+            {'email', 'name', 'department'}
+        )
+
+        self.assertEqual(missing, [])
+        self.assertEqual(unused, ['department'])
+
+    def test_reserved_variables_are_not_required_in_csv(self):
+        template = "Hello $name. Certificate ID: $serial_key"
+
+        missing, unused = validate_template_csv(
+            template,
+            {'email', 'name'}
+        )
+
+        self.assertEqual(missing, [])
+        self.assertEqual(unused, [])
