@@ -278,8 +278,31 @@ def event_detail(request, event_id):
 
     certificates = Certificate.objects.filter(event=event)
 
-    return render(request, 'organizer/event_detail.html',
-        {'event': event, 'certificates': certificates, })
+    for certificate in certificates:
+        certificate.participant_count = Participant.objects.filter(
+            certificate=certificate
+        ).count()
+
+        certificate.generated_count = CertificateManager.objects.filter(
+            participant__certificate=certificate,
+            is_created=True
+        ).count()
+
+        certificate.has_template = bool(certificate.template)
+
+        certificate.is_ready = (
+            certificate.has_template
+            and certificate.participant_count > 0
+        )
+
+    return render(
+        request,
+        'organizer/event_detail.html',
+        {
+            'event': event,
+            'certificates': certificates,
+        }
+    )
 
 
 @login_required
