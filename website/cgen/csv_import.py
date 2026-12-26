@@ -116,5 +116,82 @@ def parse_participants(raw):
             problems.append(
                 f'Row {line_no}: "{email}" is not a valid email address, skipped.')
             continue
+        if not values.get('name', '').strip():
+            problems.append(f'Row {line_no}: no name provided, skipped.')
+            continue
+
         participants.append((email, values))
     return participants, problems
+
+def preview_participants(raw):
+    """Return CSV headers, sample rows, and row-level validation errors."""
+    text = _decode(raw)
+
+    if text is None or not text.strip():
+        raise CSVImportError('The file is empty.')
+
+    first_line = text.lstrip('\r\n').splitlines()[0]
+    reader = csv.reader(
+        io.StringIO(text, newline=''),
+        delimiter=_separator(first_line)
+    )
+
+    try:
+        rows = list(reader)
+    except csv.Error as e:
+        raise CSVImportError(f'The file could not be read as CSV ({e}).')
+
+    while rows and not any(cell.strip() for cell in rows[0]):
+        rows.pop(0)
+
+    if not rows:
+        raise CSVImportError('The file is empty.')
+    original_headers = [normalise_column(h) for h in rows[0]]
+    headers = [h for h in original_headers if h]
+
+    missing = [c for c in REQUIRED_COLUMNS if c not in headers]
+    if missing:
+        raise CSVImportError(
+            f'Missing required columns: {", ".join(missing)}.'
+        )
+
+    if len(headers) != len(set(h for h in headers if h)):
+        raise CSVImportError('Duplicate column headings are not allowed.')
+
+    if any(c in RESERVED_COLUMNS for c in headers):
+        raise CSVImportError('Reserved columns are not allowed.')
+
+    preview_rows = []
+
+    for line_no, row in enumerate(rows[1:], start=2):
+        if not any(cell.strip() for cell in row):
+            continue
+
+        values = {
+            header: row[i].strip() if i < len(row) else ''
+            for i, header in enumerate(original_headers) if header
+        }
+
+        errors = []
+
+        email = values.get('email', '').strip()
+
+        if not email:
+            errors.append('Missing email')
+        else:
+            try:
+                validate_email(email)
+            except ValidationError:
+                errors.append('Invalid email')
+
+        if not values.get('name', '').strip():
+            errors.append('Missing name')
+
+        preview_rows.append({
+            'line_no': line_no,
+            'values': values,
+            'cells': list(values.values()),
+            'errors': errors,
+        })
+
+    return headers, preview_rows

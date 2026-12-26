@@ -8,7 +8,11 @@ from django.core.exceptions import PermissionDenied
 from django.utils.text import slugify
 from django.contrib.auth import login, logout
 from cgen import generator, verification
-from cgen.csv_import import CSVImportError, parse_participants
+from cgen.csv_import import (
+    CSVImportError,
+    parse_participants,
+    preview_participants,
+)
 
 from cgen.models import Certificate, Participant, Event, CertificateManager
 from cgen.forms import EventForm, CertificateForm, OrganizerRegistrationForm
@@ -170,33 +174,116 @@ def verify(request, key=None):
 def upload_csv_participants(request, certificate_id):
     certificate = get_object_or_404(Certificate, pk=certificate_id)
     check_event_owner(request, certificate.event)
+
     context = {'certificate': certificate}
+    session_key = f'csv_preview_{certificate.id}'
 
     if request.method == 'POST':
-        csv_file = request.FILES.get('csv_file')
-        if csv_file is None:
-            messages.warning(request, "Please choose a CSV file to upload.")
-            return render(request, 'organizer/upload_participants.html', context)
-        try:
-            rows, problems = parse_participants(csv_file.read())
-        except CSVImportError as e:
-            messages.warning(request, str(e))
-            return render(request, 'organizer/upload_participants.html', context)
+        action = request.POST.get('action')
 
-        added, skipped = _save_participants(rows, certificate, problems)
-        for problem in problems:
-            messages.info(request, problem)
-        if added or skipped:
-            messages.success(
+        # Step 1: Preview uploaded CSV
+        if action == 'preview':
+            csv_file = request.FILES.get('csv_file')
+
+            if csv_file is None:
+                messages.warning(request, "Please choose a CSV file to upload.")
+                return render(
+                    request,
+                    'organizer/upload_participants.html',
+                    context
+                )
+
+            try:
+                raw = csv_file.read()
+
+                headers, preview_rows = preview_participants(raw)
+                rows, problems = parse_participants(raw)
+
+            except CSVImportError as e:
+                messages.warning(request, str(e))
+                return render(
+                    request,
+                    'organizer/upload_participants.html',
+                    context
+                )
+
+            # Store parsed participants until confirmation.
+            request.session[session_key] = {
+                'rows': rows,
+                'problems': problems,
+            }
+
+            # Preview expires after 15 minutes.
+            request.session.set_expiry(900)
+
+            context.update({
+                'headers': headers,
+                'preview_rows': preview_rows,
+                'preview_available': True,
+                'valid_count': len(rows),
+                'invalid_count': sum(
+                    1 for row in preview_rows if row['errors']
+                ),
+            })
+
+            return render(
                 request,
-                f"Upload complete: {added} added, {skipped} already on the "
-                f"list (skipped)"
-                + (f", {len(problems)} row(s) need attention (see below)."
-                   if problems else "."))
-        else:
-            messages.warning(request, "No participants were found in the file.")
-    return render(request, 'organizer/upload_participants.html', context)
+                'organizer/upload_participants.html',
+                context
+            )
 
+        # Step 2: Confirm import
+        elif action == 'confirm':
+            preview = request.session.pop(session_key, None)
+
+            if preview is None:
+                messages.warning(
+                    request,
+                    "Your CSV preview has expired. Please upload the file again."
+                )
+                return render(
+                    request,
+                    'organizer/upload_participants.html',
+                    context
+                )
+
+            added, skipped = _save_participants(
+                preview['rows'],
+                certificate,
+                preview['problems']
+            )
+
+            for problem in preview['problems']:
+                messages.info(request, problem)
+
+            if added or skipped:
+                messages.success(
+                    request,
+                    f"Upload complete: {added} added, "
+                    f"{skipped} already on the list."
+                )
+            else:
+                messages.warning(
+                    request,
+                    "No participants were found in the file."
+                )
+
+            return redirect(
+                'event_detail',
+                event_id=certificate.event.id
+            )
+
+        # Step 3: Cancel import
+        elif action == 'cancel':
+            request.session.pop(session_key, None)
+
+            messages.info(request, "CSV import cancelled.")
+
+    return render(
+        request,
+        'organizer/upload_participants.html',
+        context
+    )
 
 def _save_participants(rows, certificate, problems):
     """Add the rows from the file to the list.
@@ -207,25 +294,37 @@ def _save_participants(rows, certificate, problems):
     a few new rows added, does not create duplicates. To change someone's
     details, use Edit on the participants page.
     """
+
     def key(email, details):
         return email.lower(), json.dumps(details, sort_keys=True)
 
-    existing = {key(p.email, p.details) for p in
-                Participant.objects.filter(certificate=certificate)}
+    existing = {
+        key(p.email, p.details)
+        for p in Participant.objects.filter(certificate=certificate)
+    }
+
     added = skipped = 0
     new = []
+
     for email, details in rows:
         k = key(email, details)
+
         if k in existing:
             skipped += 1
             continue
+
         existing.add(k)
-        new.append(Participant(certificate=certificate, email=email,
-                               details=details))
+        new.append(
+            Participant(
+                certificate=certificate,
+                email=email,
+                details=details
+            )
+        )
         added += 1
+
     Participant.objects.bulk_create(new)
     return added, skipped
-
 
 @login_required
 def organizer_dashboard(request):
@@ -351,7 +450,7 @@ def test_certificate_generation(request, certificate_id):
 
         messages.error(request, 'Certificate generation failed or participant not found.')
 
-    return render(request, 'organizer/test_certificate.html', 
+    return render(request, 'organizer/test_certificate.html',
         {'certificate': certificate, 'participants': participants,}
     )
 
