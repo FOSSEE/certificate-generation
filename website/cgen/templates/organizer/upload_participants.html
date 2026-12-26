@@ -14,28 +14,124 @@
 
     <div class="mb-3">
       <label class="form-label">CSV File</label>
-      <input type="file" name="csv_file" class="form-control" accept=".csv" required>
+      <input type="file" name="csv_file" class="form-control"
+             accept=".csv" required>
+
       <div class="form-text">
-        The first row must contain at least <code>email</code> and <code>name</code> columns.
-        Save your sheet as CSV from Excel, Google Sheets or LibreOffice.
-        An email may appear on several rows; that person gets all their certificates together.
-        Uploading again adds only new rows. To change someone's details, use Edit on the participants page.
+        The first row must contain at least <strong>email</strong> and
+        <strong>name</strong> columns. Save your spreadsheet as CSV from
+        Excel, Google Sheets, or LibreOffice.
+
+        <br>
+        The same email may appear on multiple rows to receive multiple
+        certificates. Uploading again adds only new rows and skips
+        duplicates.
+
+        <br>
+        To change a participant's details, use Edit on the participants page.
       </div>
     </div>
 
-    <button type="submit" class="btn btn-primary">Upload CSV</button>
+    <button type="submit" name="action" value="preview"
+            class="btn btn-primary">
+      Preview CSV
+    </button>
 
-    <a href="{% url 'event_detail' certificate.event.id %}" class="btn btn-secondary">
+    <a href="{% url 'event_detail' certificate.event.id %}"
+       class="btn btn-secondary">
       Back
     </a>
   </form>
 </div>
 
+{% if preview_available %}
+
+<div class="card mt-4 shadow-sm">
+  <div class="card-body">
+
+    <h4>CSV Preview</h4>
+
+    <div class="mb-3">
+      <span class="badge bg-success">
+        Valid rows: {{ valid_count }}
+      </span>
+
+      <span class="badge bg-danger">
+        Rows needing attention: {{ invalid_count }}
+      </span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-bordered table-striped">
+        <thead class="table-dark">
+          <tr>
+            <th>Row</th>
+            {% for header in headers %}
+              <th>{{ header }}</th>
+            {% endfor %}
+            <th>Validation</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {% for row in preview_rows %}
+          <tr class="{% if row.errors %}table-danger{% else %}table-success{% endif %}">
+            <td>{{ row.line_no }}</td>
+
+            {% for cell in row.cells %}
+              <td>
+                {% if cell %}
+                  {{ cell }}
+                {% else %}
+                  <span class="text-danger">Missing</span>
+                {% endif %}
+              </td>
+            {% endfor %}
+
+            <td>
+              {% if row.errors %}
+                {% for error in row.errors %}
+                  <div>{{ error }}</div>
+                {% endfor %}
+              {% else %}
+                <span class="text-success">Valid</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+
+      <button type="submit" name="action" value="confirm"
+              class="btn btn-success"
+              {% if valid_count == 0 %}disabled{% endif %}>
+        Confirm Import ({{ valid_count }} participants)
+      </button>
+
+      <button type="submit" name="action" value="cancel"
+              class="btn btn-outline-danger">
+        Cancel
+      </button>
+    </form>
+
+    <p class="text-muted mt-3 mb-0">
+      Only valid rows will be imported. Invalid rows will be skipped.
+    </p>
+
+  </div>
+</div>
+
+{% endif %}
+
 <div class="card mt-4">
   <div class="card-body">
     <h5>Example CSV</h5>
-
-<pre class="bg-light p-3 border rounded mb-0" style="white-space: pre-wrap">email,name,institute
+    <pre class="bg-light p-3 border rounded mb-0"
+         style="white-space: pre-wrap">email,name,institute
 ram@example.com,Ram,IIT Bombay
 rahul@example.com,Rahul,KCCMS</pre>
   </div>
