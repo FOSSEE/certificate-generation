@@ -2,48 +2,174 @@
 
 {% block content %}
 
-<h2>Edit Participant</h2>
+<div class="page-head mb-4">
+  <div>
+    <h2>
+      {% if is_new %}Add Participant{% else %}Edit Participant{% endif %}
+    </h2>
+    <p class="text-muted mb-0">
+      Certificate: {{ certificate.description }}
+    </p>
+  </div>
+</div>
 
-<p class="text-muted">
-  Certificate: {{ certificate.description }}
-</p>
-
-<form method="post" class="card shadow-sm p-4">
+<form method="post" class="card shadow-sm p-4" id="participantForm">
   {% csrf_token %}
 
-  <div class="mb-3">
-    <label class="form-label">Email</label>
+  <div class="mb-4">
+    <label for="email" class="form-label fw-semibold">
+      Email Address <span class="text-danger">*</span>
+    </label>
+
     <input
       type="email"
       name="email"
+      id="email"
       value="{{ email }}"
       class="form-control"
+      placeholder="participant@example.com"
+      maxlength="1000"
       required
     >
-  </div>
-
-  <div class="mb-3">
-    <label class="form-label">Details JSON</label>
-    <textarea
-      name="details"
-      rows="10"
-      class="form-control"
-      required
-    >{{ details_text }}</textarea>
 
     <div class="form-text">
-      Example:
-      <code>{"name": "Ram", "institute": "IIT Bombay"}</code>
+      Enter the participant's email address.
     </div>
   </div>
 
-  <button type="submit" class="btn btn-primary">
-    Save Participant
-  </button>
+  <hr>
 
-  <a href="{% url 'participants' certificate.id %}" class="btn btn-secondary">
-    Cancel
-  </a>
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h5 class="mb-1">Participant Details</h5>
+      <p class="text-muted small mb-0">
+        Add information such as name, institute, course or department.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      class="btn btn-outline-primary btn-sm"
+      id="addFieldBtn"
+    >
+      + Add Field
+    </button>
+  </div>
+
+  <div id="detailFields">
+
+    {% for row in details_rows %}
+      <div class="row g-2 mb-3 detail-row">
+        <div class="col-md-4">
+          <label class="form-label">Field Name</label>
+          <input
+            type="text"
+            name="detail_key[]"
+            class="form-control"
+            value="{{ row.key }}"
+            placeholder="e.g. name"
+          >
+        </div>
+
+        <div class="col-md-7">
+          <label class="form-label">Field Value</label>
+          <input
+            type="text"
+            name="detail_value[]"
+            class="form-control"
+            value="{{ row.value }}"
+            placeholder="Enter value"
+          >
+        </div>
+
+        <div class="col-md-1 d-flex align-items-end">
+          <button
+            type="button"
+            class="btn btn-outline-danger remove-field w-100"
+            title="Remove field"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+    {% endfor %}
+
+  </div>
+
+  <div class="form-text mb-4">
+    Field names must be unique. System-generated fields cannot be added.
+  </div>
+
+  <hr>
+
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">
+      {% if is_new %}Add Participant{% else %}Save Changes{% endif %}
+    </button>
+
+    <a
+      href="{% url 'participants' certificate.id %}"
+      class="btn btn-secondary"
+    >
+      Cancel
+    </a>
+  </div>
+
 </form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const container = document.getElementById('detailFields');
+    const addButton = document.getElementById('addFieldBtn');
+
+    function addField() {
+        const row = document.createElement('div');
+
+        row.className = 'row g-2 mb-3 detail-row';
+
+        row.innerHTML = `
+            <div class="col-md-4">
+                <label class="form-label">Field Name</label>
+                <input
+                    type="text"
+                    name="detail_key[]"
+                    class="form-control"
+                    placeholder="e.g. institute"
+                >
+            </div>
+
+            <div class="col-md-7">
+                <label class="form-label">Field Value</label>
+                <input
+                    type="text"
+                    name="detail_value[]"
+                    class="form-control"
+                    placeholder="Enter value"
+                >
+            </div>
+
+            <div class="col-md-1 d-flex align-items-end">
+                <button
+                    type="button"
+                    class="btn btn-outline-danger remove-field w-100"
+                    title="Remove field"
+                >
+                    &times;
+                </button>
+            </div>
+        `;
+
+        container.appendChild(row);
+    }
+
+    addButton.addEventListener('click', addField);
+
+    container.addEventListener('click', function (event) {
+        if (event.target.closest('.remove-field')) {
+            event.target.closest('.detail-row').remove();
+        }
+    });
+});
+</script>
 
 {% endblock %}

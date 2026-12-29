@@ -54,11 +54,92 @@ class SerialKeyTests(CgenTestCase):
     def test_edit_keeps_serial_key(self):
         participant = self.add('a@x.com', 'A')
         key = self.key_for(participant)
-        self.client.post(reverse('edit_participant', args=[participant.id]),
-                         {'email': 'a@x.com', 'details': '{"name": "Fixed"}'})
+        self.client.post(
+            reverse('edit_participant', args=[participant.id]),
+            {
+                'email': 'a@x.com',
+                'detail_key[]': ['name'],
+                'detail_value[]': ['Fixed'],
+            })
         self.assertEqual(self.key_for(participant), key)
         self.assertEqual(CertificateManager.objects.count(), 1)
 
+class ParticipantFormTests(CgenTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.certificate = self.make_certificate(templates.SVG)
+
+    def test_add_participant_with_dynamic_details(self):
+        response = self.client.post(
+            reverse('add_participant', args=[self.certificate.id]),
+            {
+                'email': 'new@example.com',
+                'detail_key[]': ['name', 'institute'],
+                'detail_value[]': ['Sayali', 'Sanjivani University'],
+            })
+
+        self.assertRedirects(
+            response,
+            reverse('participants', args=[self.certificate.id]))
+
+        participant = Participant.objects.get(email='new@example.com')
+        self.assertEqual(participant.details, {
+            'name': 'Sayali',
+            'institute': 'Sanjivani University',
+        })
+
+    def test_add_participant_rejects_invalid_email(self):
+        response = self.client.post(
+            reverse('add_participant', args=[self.certificate.id]),
+            {
+                'email': 'invalid-email',
+                'detail_key[]': ['name'],
+                'detail_value[]': ['Sayali'],
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            Participant.objects.filter(email='invalid-email').exists())
+
+    def test_add_participant_rejects_duplicate_detail_keys(self):
+        response = self.client.post(
+            reverse('add_participant', args=[self.certificate.id]),
+            {
+                'email': 'new@example.com',
+                'detail_key[]': ['name', 'name'],
+                'detail_value[]': ['Sayali', 'Another Name'],
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            Participant.objects.filter(email='new@example.com').exists())
+
+    def test_add_participant_rejects_reserved_fields(self):
+        response = self.client.post(
+            reverse('add_participant', args=[self.certificate.id]),
+            {
+                'email': 'new@example.com',
+                'detail_key[]': ['serial_key'],
+                'detail_value[]': ['custom-key'],
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            Participant.objects.filter(email='new@example.com').exists())
+
+    def test_participant_details_page_displays_dynamic_fields(self):
+        participant = Participant.objects.create(
+            certificate=self.certificate,
+            email='test@example.com',
+            details={'name': 'Sayali', 'institute': 'Sanjivani'},
+        )
+
+        response = self.client.get(
+            reverse('edit_participant', args=[participant.id]))
+
+        self.assertContains(response, 'Sayali')
+        self.assertContains(response, 'Sanjivani')
 
 @skipUnless(tools, 'rsvg-convert and pdfimages needed')
 class DownloadTests(CgenTestCase):

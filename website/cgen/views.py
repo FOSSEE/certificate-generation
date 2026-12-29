@@ -4,7 +4,8 @@ from django.shortcuts import render, redirect
 from django.http import HttpResponse
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
 from django.utils.text import slugify
 from django.contrib.auth import login, logout
 from cgen import generator, verification
@@ -417,6 +418,94 @@ def delete_participant(request, participant_id):
                   {'participant': participant, 'certificate': certificate,}
     )
 
+RESERVED_PARTICIPANT_FIELDS = {'serial_key', 'qr_code'}
+
+
+def _participant_form_data(request):
+    """Validate and collect participant email and dynamic detail fields."""
+    email = request.POST.get('email', '').strip().lower()
+    keys = request.POST.getlist('detail_key[]')
+    values = request.POST.getlist('detail_value[]')
+
+    errors = []
+
+    try:
+        validate_email(email)
+    except ValidationError:
+        errors.append('Please enter a valid email address.')
+
+    if len(keys) != len(values):
+        errors.append('Invalid participant details submitted.')
+        return email, {}, [], errors
+
+    details = {}
+    rows = []
+    seen_keys = set()
+
+    for key, value in zip(keys, values):
+        key = key.strip()
+        value = value.strip()
+
+        if not key and not value:
+            continue
+
+        if not key:
+            errors.append('Every detail value must have a field name.')
+            continue
+
+        normalized_key = key.lower()
+
+        if normalized_key in RESERVED_PARTICIPANT_FIELDS:
+            errors.append(f'"{key}" is a reserved field.')
+            continue
+
+        if normalized_key in seen_keys:
+            errors.append(f'Duplicate field name: "{key}".')
+            continue
+
+        seen_keys.add(normalized_key)
+        details[key] = value
+        rows.append({'key': key, 'value': value})
+
+    return email, details, rows, errors
+
+
+@login_required
+def add_participant(request, certificate_id):
+    certificate = get_object_or_404(Certificate, id=certificate_id)
+    check_event_owner(request, certificate.event)
+
+    if request.method == 'POST':
+        email, details, rows, errors = _participant_form_data(request)
+
+        if errors:
+            for error in errors:
+                messages.error(request, error)
+
+            return render(request, 'organizer/participant_form.html', {
+                'certificate': certificate,
+                'email': email,
+                'details_rows': rows,
+                'is_new': True,
+            })
+
+        Participant.objects.create(
+            certificate=certificate,
+            email=email,
+            details=details,
+        )
+
+        messages.success(request, 'Participant added successfully.')
+        return redirect('participants', certificate_id=certificate.id)
+
+    return render(request, 'organizer/participant_form.html', {
+        'certificate': certificate,
+        'email': '',
+        'details_rows': [{'key': 'name', 'value': ''}],
+        'is_new': True,
+    })
+
+
 @login_required
 def edit_participant(request, participant_id):
     participant = get_object_or_404(Participant, id=participant_id)
@@ -424,55 +513,43 @@ def edit_participant(request, participant_id):
     check_event_owner(request, certificate.event)
 
     if request.method == 'POST':
-        email = request.POST.get('email', '').strip()
-        details_text = request.POST.get('details', '').strip()
+        email, details, rows, errors = _participant_form_data(request)
 
-        if not email:
-            messages.warning(request, 'Email is required.')
+        if errors:
+            for error in errors:
+                messages.error(request, error)
+
             return render(request, 'organizer/participant_form.html', {
                 'participant': participant,
                 'certificate': certificate,
                 'email': email,
-                'details_text': details_text,
-            })
-
-        try:
-            parsed_details = json.loads(details_text)
-        except json.JSONDecodeError:
-            messages.warning(request, 'Details must be valid JSON.')
-            return render(request, 'organizer/participant_form.html', {
-                'participant': participant,
-                'certificate': certificate,
-                'email': email,
-                'details_text': details_text,
+                'details_rows': rows,
+                'is_new': False,
             })
 
         participant.email = email
-        participant.details = parsed_details
+        participant.details = details
         participant.save()
 
-        # The certificate is rebuilt on every download, so the new details
-        # appear next time. Its serial key is kept, so copies already
-        # downloaded still verify.
         messages.success(
             request,
             'Participant updated. The next download will show the new details.'
         )
 
-        return redirect(
-            'participants',
-            certificate_id=certificate.id
-        )
+        return redirect('participants', certificate_id=certificate.id)
 
-    details_text = json.dumps(participant.details or {}, indent=2)
+    details_rows = [
+        {'key': key, 'value': value}
+        for key, value in (participant.details or {}).items()
+    ]
 
     return render(request, 'organizer/participant_form.html', {
         'participant': participant,
         'certificate': certificate,
         'email': participant.email,
-        'details_text': details_text,
+        'details_rows': details_rows,
+        'is_new': False,
     })
-
 
 @login_required
 def participants(request, certificate_id):
