@@ -11,6 +11,10 @@
   </div>
 
   <div class="actions">
+    <a href="{% url 'add_participant' certificate.id %}" class="btn btn-success">
+      + Add Participant
+    </a>
+
     <a href="{% url 'upload_csv_participants' certificate.id %}" class="btn btn-primary">
       Upload CSV
     </a>

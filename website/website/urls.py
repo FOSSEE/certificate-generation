@@ -58,6 +58,8 @@ urlpatterns = [
          views.bulk_download_certificates, name='bulk_download_certificates'),
     path('organizer/certificates/<int:certificate_id>/participants/',
          views.participants, name='participants'),
+    path('organizer/certificates/<int:certificate_id>/participants/add/',
+          views.add_participant, name='add_participant'),
     path('organizer/participants/<int:participant_id>/edit/',
          views.edit_participant, name='edit_participant'),
     path('organizer/participants/<int:participant_id>/delete/',
