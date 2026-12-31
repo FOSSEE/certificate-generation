@@ -4,63 +4,147 @@
 <h2>{{ title|default:"Add Certificate" }}</h2>
 
 {% if event %}
-  <p class="text-muted">For event: {{ event.name }}</p>
+<p class="text-muted">For event: {{ event.name }}</p>
 {% endif %}
 
 <form method="post" enctype="multipart/form-data" class="card shadow-sm p-4">
-  {% csrf_token %}
+    {% csrf_token %}
 
-  <div class="mb-3">
-    <label class="form-label">Certificate Description</label>
-    {{ form.description }}
-  </div>
+    <div class="mb-3">
+        <label class="form-label">Certificate Description</label>
+        {{ form.description }}
+        {{ form.description.errors }}
+    </div>
 
-  <div class="mb-3">
-    <label class="form-label">Template Type</label>
-    {{ form.template_type }}
-  </div>
+    <div class="mb-3">
+        <label class="form-label">Template Type</label>
+        {{ form.template_type }}
+        {{ form.template_type.errors }}
+    </div>
 
-  <div class="mb-3">
-    <label class="form-label">Template File</label>
-    {{ form.template }}
-    <div class="form-text">Upload `.tex` or `.svg` template.</div>
-  </div>
+    <div class="mb-3">
+        <label class="form-label">Template File</label>
+        {{ form.template }}
+        <div class="form-text">
+            Upload a .tex or .svg template. Variables such as
+            <code>$name</code> and <code>$grade</code> are detected automatically.
+        </div>
+        {{ form.template.errors }}
+    </div>
 
-  <div class="mb-3" id="background-field">
-    <label class="form-label">Background</label>
-    {{ form.background }}
-  </div>
+    <div class="mb-3" id="background-field">
+        <label class="form-label">Background</label>
+        {{ form.background }}
+        {{ form.background.errors }}
+    </div>
 
-  <div class="mb-3">
-    <label class="form-label">Variables</label>
-    {{ form.variables }}
-  </div>
+    <div class="mb-3">
+        <label class="form-label">Detected Template Variables</label>
+        <div id="detected-variables" class="border rounded p-3">
+            {% if detected_variables %}
+              {% for variable in detected_variables %}
+                  <span class="badge bg-primary me-2 mb-2">
+                    {{ variable }}
+                  </span>
+              {% endfor %}
+            {% else %}
+              <span class="text-muted">
+                Select a template to detect its variables.
+              </span>
+            {% endif %}
+        </div>
+        <div class="form-text">
+            System variables serial_key and qr_code are generated automatically.
+        </div>
+    </div>
 
-  <button type="submit" class="btn btn-primary">Save Certificate</button>
+    <div class="mb-3">
+        <label class="form-label">Custom Variables</label>
+        {{ form.custom_variables }}
+        <div class="form-text">
+            {{ form.custom_variables.help_text }}
+        </div>
+        {{ form.custom_variables.errors }}
+    </div>
 
-  {% if event %}
-    <a href="{% url 'event_detail' event.id %}" class="btn btn-secondary">Cancel</a>
-  {% else %}
-    <a href="{% url 'organizer_dashboard' %}" class="btn btn-secondary">Cancel</a>
-  {% endif %}
+    <button type="submit" class="btn btn-primary">
+        Save Certificate
+    </button>
+
+    {% if event %}
+    <a href="{% url 'event_detail' event.id %}" class="btn btn-secondary">
+        Cancel
+    </a>
+    {% else %}
+    <a href="{% url 'organizer_dashboard' %}" class="btn btn-secondary">
+        Cancel
+    </a>
+    {% endif %}
 </form>
 
 <script>
-  document.addEventListener("DOMContentLoaded", function () {
+document.addEventListener("DOMContentLoaded", function () {
     const templateType = document.getElementById("id_template_type");
     const backgroundField = document.getElementById("background-field");
+    const templateInput = document.getElementById("id_template");
+    const detectedContainer = document.getElementById("detected-variables");
 
     function toggleBackgroundField() {
-      if (templateType.value === "svg") {
-        backgroundField.style.display = "none";
-      } else {
-        backgroundField.style.display = "block";
-      }
+        backgroundField.style.display =
+            templateType.value === "svg" ? "none" : "block";
     }
+
+    function showVariables(variables) {
+        detectedContainer.innerHTML = "";
+
+        if (variables.length === 0) {
+            detectedContainer.textContent = "No variables detected.";
+            return;
+        }
+
+        variables.forEach(function (variable) {
+            const badge = document.createElement("span");
+            badge.className = "badge bg-primary me-2 mb-2";
+            badge.textContent = variable;
+            detectedContainer.appendChild(badge);
+        });
+    }
+
+    templateInput.addEventListener("change", async function () {
+        const file = templateInput.files[0];
+
+        if (!file) {
+            return;
+        }
+
+        try {
+            const content = await file.text();
+
+            const pattern =
+                /\$(?:\{([a-zA-Z_][a-zA-Z0-9_]*)\}|([a-zA-Z_][a-zA-Z0-9_]*))/g;
+
+            const variables = new Set();
+            let match;
+
+            while ((match = pattern.exec(content)) !== null) {
+                const variable = match[1] || match[2];
+
+                if (!["serial_key", "qr_code"].includes(variable)) {
+                    variables.add(variable);
+                }
+            }
+
+            showVariables([...variables].sort());
+
+        } catch (error) {
+            detectedContainer.textContent =
+                "Unable to read the selected template.";
+        }
+    });
 
     templateType.addEventListener("change", toggleBackgroundField);
     toggleBackgroundField();
-  });
+});
 </script>
 
 {% endblock %}

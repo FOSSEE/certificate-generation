@@ -9,12 +9,37 @@ from django.utils.text import slugify
 from django.contrib.auth import login, logout
 from cgen import generator, verification
 from cgen.csv_import import CSVImportError, parse_participants
+from cgen.template_variables import extract_template_variables
 
 from cgen.models import Certificate, Participant, Event, CertificateManager
 from cgen.forms import EventForm, CertificateForm, OrganizerRegistrationForm
 import zipfile
 from io import BytesIO
 import json
+
+def get_detected_variables(form, certificate=None):
+    """Get detected variables from an uploaded or existing template."""
+    template = form.files.get('template')
+
+    if template is None and certificate and certificate.template:
+        template = certificate.template
+
+    if not template:
+        return []
+
+    try:
+        content = template.read()
+
+        if hasattr(template, 'seek'):
+            template.seek(0)
+
+        if isinstance(content, bytes):
+            content = content.decode('utf-8', errors='surrogateescape')
+
+        return extract_template_variables(content)
+
+    except (OSError, ValueError):
+        return []
 
 
 def check_event_owner(request, event):
@@ -289,6 +314,7 @@ def create_certificate(request, event_id):
 
     if request.method == 'POST':
         form = CertificateForm(request.POST, request.FILES)
+
         if form.is_valid():
             certificate = form.save(commit=False)
             certificate.event = event
@@ -297,9 +323,13 @@ def create_certificate(request, event_id):
     else:
         form = CertificateForm()
 
-    return render(request, 'organizer/certificate_form.html',
-        {'form': form, 'event': event,}
-    )
+    detected_variables = get_detected_variables(form)
+
+    return render(request, 'organizer/certificate_form.html', {
+        'form': form,
+        'event': event,
+        'detected_variables': detected_variables,
+    })
 
 
 @login_required
@@ -324,13 +354,15 @@ def edit_certificate(request, certificate_id):
     else:
         form = CertificateForm(instance=certificate)
 
+    detected_variables = get_detected_variables(form, certificate)
+
     return render(request, 'organizer/certificate_form.html', {
         'form': form,
         'certificate': certificate,
         'event': certificate.event,
         'title': 'Edit Certificate',
+        'detected_variables': detected_variables,
     })
-
 
 @login_required
 def test_certificate_generation(request, certificate_id):
